@@ -6,7 +6,6 @@ cd "$DIR"
 
 echo "=== Creating Magpulse DMG Installer ==="
 
-# 1. Always build a fresh, properly signed Magpulse.app
 ./scripts/build-app.sh
 
 STAGING_DIR="/tmp/magpulse-dmg-staging"

@@ -1,6 +1,3 @@
-// aclc: write the MagSafe LED SMC key (ACLC)
-// Values: 0 = system, 1 = off, 3 = green, 4 = orange, 6 = slow blink orange, 7 = fast blink orange
-// Experimental / untested. Needs sudo.
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -29,10 +26,10 @@ int main(int argc, char **argv) {
   }
   Msg in = {0}, out = {0}, out2 = {0};
   in.key = ('A'<<24)|('C'<<16)|('L'<<8)|'C';
-  in.data8 = 9;                                  // get key info
+  in.data8 = 9;
   if (call(c, &in, &out)) { fprintf(stderr, "keyinfo failed\n"); return 1; }
   in.info.size = out.info.size;
-  in.data8 = 6;                                  // write bytes
+  in.data8 = 6;
   in.bytes[0] = val;
   if (call(c, &in, &out2) || out2.result) {
     fprintf(stderr, "write failed (result %d)\n", out2.result); return 1;

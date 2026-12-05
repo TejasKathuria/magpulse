@@ -1,7 +1,3 @@
-// aclc-pulse: fake a "breathing" MagSafe LED by software PWM on the ACLC key.
-// usage: sudo ./aclc-pulse [flagfile] [period_sec] [pwm_us]
-// Runs until flagfile disappears (or 30 min, SIGTERM/SIGINT). Restores LED to system control on exit.
-// Experimental / untested.
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -57,17 +53,17 @@ int main(int argc, char **argv) {
   keysize = out.info.size;
 
   signal(SIGTERM, onsig); signal(SIGINT, onsig);
-  time_t end = time(NULL) + 1800;   // safety timeout
+  time_t end = time(NULL) + 1800;
 
   while (!stop_flag && access(flag, F_OK) == 0 && time(NULL) < end) {
     double ph = fmod(now(), period) / period;
-    double b = (1.0 - cos(2.0 * M_PI * ph)) / 2.0;   // 0..1 smooth
-    double d = pow(b, 2.2);                          // gamma so it looks linear to the eye
+    double b = (1.0 - cos(2.0 * M_PI * ph)) / 2.0;
+    double d = pow(b, 2.2);
     if (d < 0.03) d = 0.03;
     int on = (int)(d * pwm_us);
-    smc_write(4); usleep(on);                        // orange
-    if (on < pwm_us) { smc_write(1); usleep(pwm_us - on); }   // off
+    smc_write(4); usleep(on);
+    if (on < pwm_us) { smc_write(1); usleep(pwm_us - on); }
   }
-  smc_write(0);                                      // back to system control
+  smc_write(0);
   return 0;
 }

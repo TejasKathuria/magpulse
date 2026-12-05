@@ -11,14 +11,12 @@ public struct AgentRowView: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            // Text only (no icon)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(agent.name)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(agent.isEnabled ? .primary : .secondary)
 
-                    // Active badge if currently triggering pulse
                     if isActiveNow {
                         Text("Active")
                             .font(.system(size: 10, weight: .bold))
@@ -38,7 +36,6 @@ public struct AgentRowView: View {
 
             Spacer()
 
-            // Hook action button (Cursor & Antigravity)
             if agent.isHookConfigurable {
                 let installed = isHooksInstalledForAgent
                 Button(action: {
@@ -72,7 +69,6 @@ public struct AgentRowView: View {
                 .help(installed ? "Click to uninstall hooks" : "Click to auto-install hooks")
             }
 
-            // Toggle
             Toggle("", isOn: Binding(
                 get: { agent.isEnabled },
                 set: { _ in manager.toggleAgent(agent.id) }

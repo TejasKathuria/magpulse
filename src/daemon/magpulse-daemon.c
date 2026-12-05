@@ -1,6 +1,3 @@
-// magpulse-daemon: Low-level AppleSMC LED controller and PWM pulse engine
-// Supports both direct CLI control and background daemon mode with dynamic config reload.
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -19,7 +16,6 @@
 #define AGY_FLAG_PATH     "/tmp/agy-led.active"
 #define ACLC_KEY          (('A'<<24)|('C'<<16)|('L'<<8)|'C')
 
-// ACLC values: 0=system control, 1=off, 3=green, 4=orange/amber, 6=slow blink, 7=fast blink
 #define COLOR_AMBER 4
 #define COLOR_GREEN 3
 
@@ -32,12 +28,12 @@ typedef struct {
 } SMCMessage;
 
 typedef struct {
-    int active;            // 1 = active, 0 = inactive
-    int mode;              // 0 = pulse (PWM), 1 = solid
-    int color;             // 4 = amber, 3 = green
-    double period;         // breathing period in seconds (e.g. 2.4)
-    int pwm_us;            // PWM slice period in microseconds (e.g. 12000)
-    char flagfile[256];    // primary flag file
+    int active;
+    int mode;
+    int color;
+    double period;
+    int pwm_us;
+    char flagfile[256];
 } MagpulseConfig;
 
 static io_connect_t s_conn = 0;
@@ -70,7 +66,7 @@ static int smc_init(void) {
 
     SMCMessage in = {0}, out = {0};
     in.key = ACLC_KEY;
-    in.data8 = 9; // get key info
+    in.data8 = 9;
     if (smc_call(&in, &out) != 0) {
         fprintf(stderr, "[magpulse] Error: ACLC key query failed\n");
         IOServiceClose(s_conn);
@@ -86,14 +82,14 @@ static int smc_write(uint8_t val) {
     SMCMessage in = {0}, out = {0};
     in.key = ACLC_KEY;
     in.info.size = s_keysize;
-    in.data8 = 6; // write bytes
+    in.data8 = 6;
     in.bytes[0] = val;
     return smc_call(&in, &out) || out.result;
 }
 
 static void smc_cleanup(void) {
     if (s_conn) {
-        smc_write(0); // Restore system control
+        smc_write(0);
         IOServiceClose(s_conn);
         s_conn = 0;
     }
@@ -156,13 +152,12 @@ static bool check_active(const MagpulseConfig *cfg) {
     return false;
 }
 
-// Single breath cycle iteration (returns elapsed seconds or false if should stop)
 static void run_pulse_cycle(const MagpulseConfig *cfg) {
     double now = current_time_sec();
     double ph = fmod(now, cfg->period) / cfg->period;
-    double b = (1.0 - cos(2.0 * M_PI * ph)) / 2.0; // smooth 0..1 curve
-    double d = pow(b, 2.2);                         // gamma correction for human eye linearity
-    if (d < 0.03) d = 0.03;                         // avoid total dark cutoff
+    double b = (1.0 - cos(2.0 * M_PI * ph)) / 2.0;
+    double d = pow(b, 2.2);
+    if (d < 0.03) d = 0.03;
 
     int on_us = (int)(d * cfg->pwm_us);
     uint8_t color_val = (cfg->color == COLOR_GREEN) ? COLOR_GREEN : COLOR_AMBER;
@@ -171,7 +166,7 @@ static void run_pulse_cycle(const MagpulseConfig *cfg) {
     usleep((useconds_t)on_us);
 
     if (on_us < cfg->pwm_us) {
-        smc_write(1); // turn LED off during remainder of PWM period
+        smc_write(1);
         usleep((useconds_t)(cfg->pwm_us - on_us));
     }
 }
@@ -194,7 +189,7 @@ static int run_daemon_loop(const char *conf_path) {
     int last_solid_color = -1;
     double last_conf_check = 0;
     time_t pulse_start_time = 0;
-    const time_t MAX_PULSE_DURATION = 3600; // 1-hour safety timeout
+    const time_t MAX_PULSE_DURATION = 3600;
 
     printf("[magpulse] Daemon active. Watching %s and flags.\n", conf_path);
     fflush(stdout);
@@ -202,7 +197,6 @@ static int run_daemon_loop(const char *conf_path) {
     while (!s_stop_requested) {
         double now = current_time_sec();
 
-        // Refresh config every 0.25 seconds
         if (now - last_conf_check > 0.25) {
             load_config(conf_path, &cfg);
             last_conf_check = now;
@@ -216,7 +210,6 @@ static int run_daemon_loop(const char *conf_path) {
                 pulse_start_time = time(NULL);
             }
 
-            // Check safety timeout
             if (time(NULL) - pulse_start_time > MAX_PULSE_DURATION) {
                 fprintf(stderr, "[magpulse] Safety timeout exceeded (60 min). Pausing pulse.\n");
                 is_active = false;
@@ -236,14 +229,12 @@ static int run_daemon_loop(const char *conf_path) {
         }
 
         if (was_pulsing) {
-            // Transition from active to inactive -> restore system control
             smc_write(0);
             was_pulsing = false;
             last_solid_color = -1;
         }
 
-        // Low-power sleep while idle
-        usleep(150000); // 150ms
+        usleep(150000);
     }
 
     smc_write(0);
@@ -302,7 +293,6 @@ static int run_pulse_legacy(const char *flagfile, double period, int pwm_us, int
 }
 
 int main(int argc, char **argv) {
-    // Check if called as "aclc"
     char *progname = strrchr(argv[0], '/');
     progname = progname ? progname + 1 : argv[0];
 
@@ -318,7 +308,6 @@ int main(int argc, char **argv) {
         return ret;
     }
 
-    // Check if called as "aclc-pulse"
     if (strcmp(progname, "aclc-pulse") == 0) {
         const char *flag = argc > 1 ? argv[1] : DEFAULT_FLAG_PATH;
         double period = argc > 2 ? atof(argv[2]) : 2.4;
@@ -331,7 +320,6 @@ int main(int argc, char **argv) {
         return ret;
     }
 
-    // Standard magpulse-daemon CLI
     if (argc > 1) {
         if (strcmp(argv[1], "set") == 0 || strcmp(argv[1], "--set") == 0) {
             if (argc < 3) {
@@ -395,7 +383,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    // Default: run daemon
     if (smc_init() != 0) return 1;
     int ret = run_daemon_loop(DEFAULT_CONF_PATH);
     smc_cleanup();

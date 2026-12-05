@@ -8,18 +8,14 @@ public struct ContentView: View {
     public var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                // Header Bar (Text only, no icon square, no subtitle)
                 headerSection
 
-                // Helper Permission Banner (if not installed)
                 if !manager.isHelperInstalled {
                     helperBanner
                 }
 
-                // Status & Test Row (no connector mockup)
                 statusBarSection
 
-                // Color & Speed Controls
                 VStack(spacing: 16) {
                     colorSelectionSection
                     Divider()
@@ -35,10 +31,8 @@ public struct ContentView: View {
                         .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                 )
 
-                // Monitored Agents Section
                 monitoredAgentsSection
 
-                // Footer / Info
                 footerSection
             }
             .padding(20)
@@ -52,8 +46,6 @@ public struct ContentView: View {
         }
     }
 
-    // MARK: - Header Section
-
     private var headerSection: some View {
         HStack(alignment: .center) {
             Text("Magpulse")
@@ -61,7 +53,6 @@ public struct ContentView: View {
 
             Spacer()
 
-            // Enable / Disable Master Toggle
             HStack(spacing: 8) {
                 Text(manager.isMasterEnabled ? "Enabled" : "Disabled")
                     .font(.system(size: 13, weight: .semibold))
@@ -81,8 +72,6 @@ public struct ContentView: View {
             )
         }
     }
-
-    // MARK: - Status & Test Section
 
     private var statusBarSection: some View {
         HStack {
@@ -133,8 +122,6 @@ public struct ContentView: View {
         return "Idle (Monitoring agents)"
     }
 
-    // MARK: - Helper Setup Banner
-
     private var helperBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.shield.fill")
@@ -176,8 +163,6 @@ public struct ContentView: View {
         )
     }
 
-    // MARK: - Color Selection
-
     private var colorSelectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -191,7 +176,6 @@ public struct ContentView: View {
 
             VStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    // Amber Option
                     colorOptionCard(
                         color: .amber,
                         title: "Amber / Orange",
@@ -199,7 +183,6 @@ public struct ContentView: View {
                         iconColor: Color(red: 1.0, green: 0.62, blue: 0.1)
                     )
 
-                    // Green Option
                     colorOptionCard(
                         color: .green,
                         title: "Green",
@@ -209,7 +192,6 @@ public struct ContentView: View {
                 }
 
                 HStack(spacing: 12) {
-                    // Sync with Battery Option
                     colorOptionCard(
                         color: .syncWithBattery,
                         title: "Sync with Battery",
@@ -219,7 +201,6 @@ public struct ContentView: View {
                             : Color(red: 0.2, green: 0.88, blue: 0.35)
                     )
 
-                    // Based on Progress Option
                     colorOptionCard(
                         color: .progress,
                         title: "Based on Progress",
@@ -282,8 +263,6 @@ public struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Speed Adjustment
-
     private var speedAdjustmentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -295,7 +274,6 @@ public struct ContentView: View {
                     .foregroundColor(manager.selectedColor.displayColor)
             }
 
-            // Slider
             HStack(spacing: 12) {
                 Image(systemName: "hare.fill")
                     .font(.system(size: 12))
@@ -309,7 +287,6 @@ public struct ContentView: View {
                     .foregroundColor(.secondary)
             }
 
-            // Preset Buttons
             HStack(spacing: 8) {
                 speedPresetButton(title: "Fast (1.2s)", value: 1.2)
                 speedPresetButton(title: "Normal (2.4s)", value: 2.4)
@@ -317,8 +294,6 @@ public struct ContentView: View {
             }
         }
     }
-
-    // MARK: - Haptic Setting
 
     private var hapticSettingSection: some View {
         HStack {
@@ -366,8 +341,6 @@ public struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Monitored Agents
-
     private var monitoredAgentsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -393,7 +366,6 @@ public struct ContentView: View {
                 .buttonStyle(.bordered)
             }
 
-            // Agent Rows
             VStack(spacing: 8) {
                 ForEach(manager.agents) { agent in
                     AgentRowView(manager: manager, agent: agent)
@@ -408,8 +380,6 @@ public struct ContentView: View {
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         )
     }
-
-    // MARK: - Footer Section
 
     private var footerSection: some View {
         HStack {
@@ -438,8 +408,6 @@ public struct ContentView: View {
         }
         .padding(.horizontal, 4)
     }
-
-    // MARK: - Custom Agent Sheet
 
     private var customAgentSheet: some View {
         VStack(spacing: 16) {

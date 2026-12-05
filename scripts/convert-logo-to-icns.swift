@@ -13,7 +13,6 @@ struct IconEntry {
     let pixelSize: Int
 }
 
-// Complete set of modern macOS ICNS tags (PNG-based) including Retina 1024x1024 (ic10)
 let entries: [IconEntry] = [
     IconEntry(tag: "icp4", pixelSize: 16),
     IconEntry(tag: "ic11", pixelSize: 32),
@@ -49,20 +48,16 @@ for entry in entries {
     NSGraphicsContext.current = ctx
     ctx.cgContext.interpolationQuality = .high
     
-    // Draw full-bleed square edge-to-edge (no shrinking, no grey gap)
     src.draw(in: CGRect(x: 0, y: 0, width: s, height: s), from: .zero, operation: .copy, fraction: 1.0)
     NSGraphicsContext.restoreGraphicsState()
     
     guard let pngData = rep.representation(using: .png, properties: [:]) else { continue }
     
-    // 4-byte ASCII OSType tag
     payload.append(entry.tag.data(using: .ascii)!)
     
-    // 4-byte Big-Endian total block length (8 header + png bytes)
     var blockLen = UInt32(8 + pngData.count).bigEndian
     payload.append(Data(bytes: &blockLen, count: 4))
     
-    // Raw PNG data
     payload.append(pngData)
 }
 

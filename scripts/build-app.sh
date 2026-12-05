@@ -6,13 +6,11 @@ cd "$DIR"
 
 echo "=== Building Magpulse for macOS ==="
 
-# 1. Compile C Daemons & SMC Helpers
 echo "Compiling C SMC helpers..."
 clang -O3 -Wall -framework IOKit src/daemon/magpulse-daemon.c -o magpulse-daemon -lm
 clang -O3 -Wall -framework IOKit aclc.c -o aclc
 clang -O3 -Wall -framework IOKit aclc-pulse.c -o aclc-pulse -lm
 
-# 2. Compile Swift GUI App
 echo "Compiling Swift GUI application..."
 CACHE_DIR="/tmp/swift-cache"
 mkdir -p "$CACHE_DIR"
@@ -29,14 +27,12 @@ swiftc -O -parse-as-library \
     src/app/*.swift src/app/Views/*.swift \
     -o Magpulse-bin
 
-# 3. Create .app Bundle Directory Structure
 APP_BUNDLE="Magpulse.app"
 echo "Creating $APP_BUNDLE bundle..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
-# 4. Copy Executables & Resources
 cp Magpulse-bin "$APP_BUNDLE/Contents/MacOS/Magpulse"
 chmod +x "$APP_BUNDLE/Contents/MacOS/Magpulse"
 
@@ -50,7 +46,6 @@ if [ -f resources/AppIcon.icns ]; then
     cp resources/AppIcon.icns "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
-# 5. Generate Info.plist
 cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

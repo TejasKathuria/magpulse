@@ -39,7 +39,7 @@ public final class MenuBarIconAnimator: ObservableObject {
         if pulsing {
             if timer == nil {
                 phase = 0.0
-                let interval = 0.05 // 20 fps while active, 0 fps when idle
+                let interval = 0.05
                 timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
                     guard let self = self else { return }
                     let speed = max(0.5, self.manager.pulseSpeed)
@@ -109,7 +109,6 @@ public final class MenuBarIconAnimator: ObservableObject {
                 height: symSize.height
             )
 
-            // Tinted symbol image
             let tinted = NSImage(size: symSize, flipped: false) { symRect in
                 symbol.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1.0)
                 let fillCol = baseColor.blended(withFraction: intensity * 0.45, of: coreColor) ?? baseColor
@@ -118,7 +117,6 @@ public final class MenuBarIconAnimator: ObservableObject {
                 return true
             }
 
-            // Soft outer glow
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
             shadow.shadowColor = baseColor.withAlphaComponent(0.55 + 0.45 * intensity)
@@ -127,7 +125,6 @@ public final class MenuBarIconAnimator: ObservableObject {
             shadow.set()
 
             tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            // Draw a second pass for a stronger, crisp neon-like glow
             tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 0.85 * intensity)
             NSGraphicsContext.restoreGraphicsState()
 
@@ -143,7 +140,6 @@ public struct MenuBarView: View {
 
     public var body: some View {
         VStack {
-            // Status Header
             HStack {
                 Circle()
                     .fill(manager.isMasterEnabled && (manager.isPulsing || manager.isTesting || manager.isShowingCompletionGreen) ? manager.effectivePulseColor.displayColor : Color.secondary)
@@ -155,7 +151,6 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // Toggle Master
             Button(action: {
                 manager.isMasterEnabled.toggle()
             }) {
@@ -165,7 +160,6 @@ public struct MenuBarView: View {
                 }
             }
 
-            // Quick Color switch
             Menu("Color: \(manager.selectedColor.rawValue)") {
                 Button("Amber / Orange") {
                     manager.selectedColor = .amber
@@ -181,7 +175,6 @@ public struct MenuBarView: View {
                 }
             }
 
-            // Test Pulse
             Button("Test Pulse (5s)") {
                 manager.triggerTestPulse(duration: 5.0)
             }
@@ -189,7 +182,6 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // Open Window
             Button("Open Magpulse Settings...") {
                 NSApp.activate(ignoringOtherApps: true)
                 for window in NSApp.windows {
@@ -199,7 +191,6 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // Quit
             Button("Quit Magpulse") {
                 manager.stopPulsing()
                 NSApplication.shared.terminate(nil)

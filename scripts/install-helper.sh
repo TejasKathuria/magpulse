@@ -1,5 +1,4 @@
 #!/bin/bash
-# Standalone helper installer for Magpulse
 set -e
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -7,7 +6,6 @@ cd "$DIR"
 
 echo "=== Magpulse Helper Installation ==="
 
-# Check binaries
 [ -f "./magpulse-daemon" ] || [ -f "./Magpulse.app/Contents/Resources/magpulse-daemon" ] || {
     echo "Building binaries first..."
     ./scripts/build-app.sh

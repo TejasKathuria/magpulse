@@ -8,7 +8,6 @@ import IOKit.ps
 public class MagpulseManager: ObservableObject {
     public static let shared = MagpulseManager()
 
-    // Configuration Paths
     public let confPath = "/tmp/magpulse.conf"
     public let activeFlagPath = "/tmp/magpulse.active"
     public let cursorFlagPath = "/tmp/cursor-led.active"
@@ -16,7 +15,6 @@ public class MagpulseManager: ObservableObject {
     public let helperPath = "/usr/local/bin/magpulse-daemon"
     public let sudoersPath = "/etc/sudoers.d/magpulse"
 
-    // Published State
     @Published public var isMasterEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isMasterEnabled, forKey: "isMasterEnabled")
@@ -76,7 +74,6 @@ public class MagpulseManager: ObservableObject {
         }
     }
 
-    // UI Dialog & Alert State
     @Published public var showingCustomAgentSheet: Bool = false
     @Published public var newAgentName: String = ""
     @Published public var newAgentProcess: String = ""
@@ -85,7 +82,6 @@ public class MagpulseManager: ObservableObject {
     @Published public var showingHookAlert: Bool = false
     @Published public var hookAlertMessage: String = ""
 
-    // Background work queue
     private let monitorQueue = DispatchQueue(label: "com.magpulse.monitor", qos: .utility)
     private var monitorSource: DispatchSourceTimer?
     private var testTimer: Timer?
@@ -115,7 +111,6 @@ public class MagpulseManager: ObservableObject {
             self.agents = MonitoredAgent.defaults
         }
 
-        // Defer background checks so UI appears instantly without lag
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.syncConfigAsync()
             self?.startBackgroundMonitoring()
@@ -126,8 +121,6 @@ public class MagpulseManager: ObservableObject {
         monitorSource?.cancel()
         testTimer?.invalidate()
     }
-
-    // MARK: - Background Monitoring Loop
 
     public func startBackgroundMonitoring() {
         monitorSource?.cancel()
@@ -142,7 +135,6 @@ public class MagpulseManager: ObservableObject {
     }
 
     private func performBackgroundCheck() {
-        // 1. Check helper & hook status on disk
         let daemonExists = FileManager.default.fileExists(atPath: helperPath)
         let aclcExists = FileManager.default.fileExists(atPath: "/usr/local/bin/aclc")
         let sudoersExists = FileManager.default.fileExists(atPath: sudoersPath) ||
@@ -182,15 +174,12 @@ public class MagpulseManager: ObservableObject {
         }
         let agyHooksOk = hasAgyScripts && hasAgyConfig
 
-        // 2. Check hook flags and running agent processes
         let cursorFlag = FileManager.default.fileExists(atPath: cursorFlagPath)
         let agyFlag = FileManager.default.fileExists(atPath: agyFlagPath)
 
-        // Query running processes using fast Darwin kernel proc_listpids
         let runningProcesses = getRunningProcesses()
         let isDaemonRunning = runningProcesses.contains { $0.name == "magpulse-daemon" }
 
-        // Identify detected agent
         var detected: String? = nil
         let currentAgents = self.agents
         let enabled = self.isMasterEnabled
@@ -209,7 +198,6 @@ public class MagpulseManager: ObservableObject {
                         let lower = pName.lowercased()
                         return runningProcesses.contains { proc in
                             guard proc.name == lower else { return false }
-                            // Exclude macOS GUI .app bundles (e.g. Claude.app) when matching CLI tools like claude
                             if agent.id == "claude" && proc.path.contains(".app/") {
                                 return false
                             }
@@ -224,10 +212,8 @@ public class MagpulseManager: ObservableObject {
             }
         }
 
-        // Query battery state
         let chargingNow = queryBatteryIsCharging()
 
-        // 3. Dispatch UI state updates to Main Thread
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
 
@@ -276,7 +262,6 @@ public class MagpulseManager: ObservableObject {
             }
         }
 
-        // Ensure daemon is started if helper is installed and daemon isn't running
         if helperOk && !isDaemonRunning && enabled {
             spawnDaemonProcessAsync()
         }
@@ -298,7 +283,6 @@ public class MagpulseManager: ObservableObject {
         return false
     }
 
-    // Fast, in-memory Darwin kernel process scanner (takes < 2ms, zero subprocesses)
     private func getRunningProcesses() -> [(name: String, path: String)] {
         var pids = [pid_t](repeating: 0, count: 2048)
         let bytesReturned = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(MemoryLayout<pid_t>.stride * pids.count))
@@ -321,8 +305,6 @@ public class MagpulseManager: ObservableObject {
         }
         return results
     }
-
-    // MARK: - Pulsing Control
 
     public func startPulsing(reason: String = "Active") {
         isPulsing = true
@@ -408,10 +390,8 @@ public class MagpulseManager: ObservableObject {
             _ = getDevID(dev, &devID)
             guard let actuator = createActuator(devID) else { continue }
             if openActuator(actuator) == 0 {
-                // Pattern: "TUCK TUCK TUCK ..... TUCK TUCK TUCK" (2 bursts of 3)
                 for burst in 0..<2 {
                     for tick in 0..<3 {
-                        // Dual-impulse 4ms apart reinforces trackpad glass resonance for a louder "TUCK"
                         _ = actuate(actuator, 6, 0, 0, 0)
                         usleep(4_000)
                         _ = actuate(actuator, 6, 0, 0, 0)
@@ -474,8 +454,6 @@ public class MagpulseManager: ObservableObject {
         }
     }
 
-    // MARK: - Config File Sync
-
     public func syncConfigAsync() {
         monitorQueue.async { [weak self] in
             self?.syncConfigFile()
@@ -520,8 +498,6 @@ public class MagpulseManager: ObservableObject {
             try? proc.run()
         }
     }
-
-    // MARK: - Helper Setup & Status
 
     public func installHelper(completion: @escaping (Bool, String?) -> Void) {
         let appBundlePath = Bundle.main.bundlePath
@@ -571,8 +547,6 @@ public class MagpulseManager: ObservableObject {
             }
         }
     }
-
-    // MARK: - Cursor Hooks Management
 
     public func installCursorHooks() -> Bool {
         let home = NSHomeDirectory()
@@ -632,8 +606,6 @@ public class MagpulseManager: ObservableObject {
         DispatchQueue.main.async { self.cursorHooksInstalled = false }
         return true
     }
-
-    // MARK: - Antigravity Hooks Management
 
     public func installAntigravityHooks() -> Bool {
         let home = NSHomeDirectory()
@@ -728,8 +700,6 @@ public class MagpulseManager: ObservableObject {
         DispatchQueue.main.async { self.antigravityHooksInstalled = false }
         return true
     }
-
-    // MARK: - Agent Management
 
     public func toggleAgent(_ agentId: String) {
         if let idx = agents.firstIndex(where: { $0.id == agentId }) {
