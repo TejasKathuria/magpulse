@@ -72,3 +72,5 @@ Apple Silicon MacBooks control the MagSafe 3 connector LED via the AppleSMC `ACL
 - `6`: Slow orange blink
 - `7`: Fast orange blink
 
+Note: The UI of application was Vibecoded with the help of Google Gemini Hydrogen
+
