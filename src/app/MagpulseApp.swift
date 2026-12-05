@@ -4,6 +4,7 @@ import AppKit
 @main
 struct MagpulseApp: App {
     @StateObject private var manager = MagpulseManager.shared
+    @StateObject private var menuBarIcon = MenuBarIconAnimator()
 
     var body: some Scene {
         WindowGroup {
@@ -16,8 +17,7 @@ struct MagpulseApp: App {
         MenuBarExtra {
             MenuBarView(manager: manager)
         } label: {
-            Image(systemName: manager.isMasterEnabled && manager.isPulsing ? "bolt.horizontal.fill" : "bolt.horizontal")
+            Image(nsImage: menuBarIcon.currentImage)
         }
     }
 }
-

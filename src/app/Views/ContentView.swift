@@ -24,6 +24,8 @@ public struct ContentView: View {
                     colorSelectionSection
                     Divider()
                     speedAdjustmentSection
+                    Divider()
+                    hapticSettingSection
                 }
                 .padding(16)
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
@@ -86,7 +88,7 @@ public struct ContentView: View {
         HStack {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(manager.isMasterEnabled && (manager.isPulsing || manager.isTesting) ? manager.selectedColor.displayColor : Color.secondary.opacity(0.5))
+                    .fill(manager.isMasterEnabled && (manager.isPulsing || manager.isTesting || manager.isShowingCompletionGreen) ? manager.effectivePulseColor.displayColor : Color.secondary.opacity(0.5))
                     .frame(width: 8, height: 8)
 
                 Text(statusLabel)
@@ -106,7 +108,7 @@ public struct ContentView: View {
                 .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.borderedProminent)
-            .tint(manager.selectedColor.displayColor)
+            .tint(manager.effectivePulseColor.displayColor)
             .disabled(!manager.isMasterEnabled || manager.isTesting)
         }
         .padding(.horizontal, 4)
@@ -118,6 +120,9 @@ public struct ContentView: View {
         }
         if manager.isTesting {
             return "Testing MagSafe LED..."
+        }
+        if manager.isShowingCompletionGreen {
+            return "Task complete — Green (6s)"
         }
         if manager.isPulsing {
             if let agent = manager.activeAgentId {
@@ -184,22 +189,44 @@ public struct ContentView: View {
                     .foregroundColor(manager.selectedColor.displayColor)
             }
 
-            HStack(spacing: 12) {
-                // Amber Option
-                colorOptionCard(
-                    color: .amber,
-                    title: "Amber / Orange",
-                    subtitle: "Classic charging glow",
-                    iconColor: Color(red: 1.0, green: 0.62, blue: 0.1)
-                )
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    // Amber Option
+                    colorOptionCard(
+                        color: .amber,
+                        title: "Amber / Orange",
+                        subtitle: "Classic charging glow",
+                        iconColor: Color(red: 1.0, green: 0.62, blue: 0.1)
+                    )
 
-                // Green Option
-                colorOptionCard(
-                    color: .green,
-                    title: "Green",
-                    subtitle: "Fully charged glow",
-                    iconColor: Color(red: 0.2, green: 0.88, blue: 0.35)
-                )
+                    // Green Option
+                    colorOptionCard(
+                        color: .green,
+                        title: "Green",
+                        subtitle: "Fully charged glow",
+                        iconColor: Color(red: 0.2, green: 0.88, blue: 0.35)
+                    )
+                }
+
+                HStack(spacing: 12) {
+                    // Sync with Battery Option
+                    colorOptionCard(
+                        color: .syncWithBattery,
+                        title: "Sync with Battery",
+                        subtitle: manager.batteryIsCharging ? "Currently Amber (charging)" : "Currently Green (charged)",
+                        iconColor: manager.batteryIsCharging
+                            ? Color(red: 1.0, green: 0.62, blue: 0.1)
+                            : Color(red: 0.2, green: 0.88, blue: 0.35)
+                    )
+
+                    // Based on Progress Option
+                    colorOptionCard(
+                        color: .progress,
+                        title: "Based on Progress",
+                        subtitle: "Amber working, Green 6s done",
+                        iconColor: Color(red: 1.0, green: 0.62, blue: 0.1)
+                    )
+                }
             }
         }
     }
@@ -288,6 +315,33 @@ public struct ContentView: View {
                 speedPresetButton(title: "Normal (2.4s)", value: 2.4)
                 speedPresetButton(title: "Relaxed (3.6s)", value: 3.6)
             }
+        }
+    }
+
+    // MARK: - Haptic Setting
+
+    private var hapticSettingSection: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Vibrate Trackpad on Pause")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Double haptic click when an agent pauses for input")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            Button("Test") {
+                manager.triggerDoubleHapticFeedback()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!manager.hapticOnPause)
+
+            Toggle("", isOn: $manager.hapticOnPause)
+                .toggleStyle(.switch)
+                .labelsHidden()
         }
     }
 

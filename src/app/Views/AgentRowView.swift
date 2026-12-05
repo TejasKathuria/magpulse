@@ -38,27 +38,38 @@ public struct AgentRowView: View {
 
             Spacer()
 
-            // Cursor hook action button
+            // Hook action button (Cursor & Antigravity)
             if agent.isHookConfigurable {
+                let installed = isHooksInstalledForAgent
                 Button(action: {
-                    if manager.cursorHooksInstalled {
-                        _ = manager.removeCursorHooks()
-                        manager.hookAlertMessage = "Cursor hooks removed."
-                    } else {
-                        _ = manager.installCursorHooks()
-                        manager.hookAlertMessage = "Cursor hooks installed! Restart Cursor to apply."
+                    if agent.id == "cursor" {
+                        if manager.cursorHooksInstalled {
+                            _ = manager.removeCursorHooks()
+                            manager.hookAlertMessage = "Cursor hooks removed."
+                        } else {
+                            _ = manager.installCursorHooks()
+                            manager.hookAlertMessage = "Cursor hooks installed! Restart Cursor to apply."
+                        }
+                    } else if agent.id == "antigravity" {
+                        if manager.antigravityHooksInstalled {
+                            _ = manager.removeAntigravityHooks()
+                            manager.hookAlertMessage = "Antigravity hooks removed."
+                        } else {
+                            _ = manager.installAntigravityHooks()
+                            manager.hookAlertMessage = "Antigravity hooks installed!"
+                        }
                     }
                     manager.showingHookAlert = true
                 }) {
                     HStack(spacing: 4) {
-                        Image(systemName: manager.cursorHooksInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
-                        Text(manager.cursorHooksInstalled ? "Hooks Active" : "Setup Hooks")
+                        Image(systemName: installed ? "checkmark.circle.fill" : "arrow.down.circle")
+                        Text(installed ? "Hooks Ready" : "Setup Hooks")
                     }
                     .font(.system(size: 10, weight: .medium))
                 }
                 .buttonStyle(.bordered)
-                .tint(manager.cursorHooksInstalled ? .green : .blue)
-                .help(manager.cursorHooksInstalled ? "Click to uninstall hooks" : "Click to auto-install Cursor hooks into ~/.cursor/hooks.json")
+                .tint(installed ? .green : .blue)
+                .help(installed ? "Click to uninstall hooks" : "Click to auto-install hooks")
             }
 
             // Toggle
@@ -79,6 +90,12 @@ public struct AgentRowView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isActiveNow ? manager.selectedColor.displayColor.opacity(0.3) : Color.primary.opacity(0.05), lineWidth: 1)
         )
+    }
+
+    private var isHooksInstalledForAgent: Bool {
+        if agent.id == "cursor" { return manager.cursorHooksInstalled }
+        if agent.id == "antigravity" { return manager.antigravityHooksInstalled }
+        return false
     }
 
     private var isActiveNow: Bool {

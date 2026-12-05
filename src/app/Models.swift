@@ -4,13 +4,16 @@ import SwiftUI
 public enum PulseColor: String, CaseIterable, Codable, Identifiable {
     case amber = "Amber"
     case green = "Green"
+    case syncWithBattery = "Sync with Battery"
+    case progress = "Based on Progress"
 
     public var id: String { rawValue }
 
     public var smcValue: Int {
         switch self {
-        case .amber: return 4
+        case .amber, .progress: return 4
         case .green: return 3
+        case .syncWithBattery: return 4
         }
     }
 
@@ -20,15 +23,21 @@ public enum PulseColor: String, CaseIterable, Codable, Identifiable {
             return Color(red: 1.0, green: 0.62, blue: 0.1)
         case .green:
             return Color(red: 0.2, green: 0.88, blue: 0.35)
+        case .syncWithBattery:
+            return Color(red: 0.25, green: 0.72, blue: 1.0)
+        case .progress:
+            return Color(red: 1.0, green: 0.62, blue: 0.1)
         }
     }
 
     public var glowColor: Color {
         switch self {
-        case .amber:
+        case .amber, .progress:
             return Color(red: 1.0, green: 0.55, blue: 0.0, opacity: 0.7)
         case .green:
             return Color(red: 0.15, green: 0.95, blue: 0.35, opacity: 0.7)
+        case .syncWithBattery:
+            return Color(red: 0.2, green: 0.7, blue: 1.0, opacity: 0.7)
         }
     }
 }
@@ -49,8 +58,8 @@ public struct MonitoredAgent: Identifiable, Codable, Equatable {
             id: "cursor",
             name: "Cursor Agent",
             iconName: "cursorarrow.rays",
-            detail: "Cursor IDE AI Agent (Hooks & Process)",
-            processNames: ["Cursor", "cursor", "Cursor Helper"],
+            detail: "Cursor IDE AI Agent (via Hooks)",
+            processNames: [],
             hookPath: "~/.cursor/hooks.json",
             isHookConfigurable: true,
             isEnabled: true,
@@ -93,10 +102,10 @@ public struct MonitoredAgent: Identifiable, Codable, Equatable {
             id: "antigravity",
             name: "Antigravity",
             iconName: "sparkles",
-            detail: "Google Antigravity Coding Agent",
-            processNames: ["agy", "antigravity"],
-            hookPath: nil,
-            isHookConfigurable: false,
+            detail: "Google Antigravity Coding Agent (via Hooks)",
+            processNames: [],
+            hookPath: "~/.gemini/config/hooks.json",
+            isHookConfigurable: true,
             isEnabled: true,
             isCustom: false
         ),

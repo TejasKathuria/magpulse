@@ -6,11 +6,8 @@ cd "$DIR"
 
 echo "=== Creating Magpulse DMG Installer ==="
 
-# 1. Ensure Magpulse.app is built
-if [ ! -d "Magpulse.app" ]; then
-    echo "Magpulse.app not found. Building first..."
-    ./scripts/build-app.sh
-fi
+# 1. Always build a fresh, properly signed Magpulse.app
+./scripts/build-app.sh
 
 STAGING_DIR="/tmp/magpulse-dmg-staging"
 DMG_NAME="Magpulse.dmg"
@@ -21,6 +18,7 @@ mkdir -p "$STAGING_DIR"
 
 echo "2. Copying Magpulse.app..."
 cp -R "Magpulse.app" "$STAGING_DIR/"
+xattr -cr "$STAGING_DIR/Magpulse.app"
 
 echo "3. Creating Applications symlink..."
 ln -s /Applications "$STAGING_DIR/Applications"

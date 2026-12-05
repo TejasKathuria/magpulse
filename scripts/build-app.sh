@@ -86,6 +86,16 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
 </plist>
 EOF
 
+echo "=== Code Signing $APP_BUNDLE ==="
+xattr -cr "$APP_BUNDLE"
+codesign --force --sign - "$APP_BUNDLE/Contents/Resources/magpulse-daemon"
+codesign --force --sign - "$APP_BUNDLE/Contents/Resources/aclc"
+codesign --force --sign - "$APP_BUNDLE/Contents/Resources/aclc-pulse"
+codesign --force --deep --sign - "$APP_BUNDLE"
+
+echo "Verifying code signature..."
+codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
 echo "=== Build Successful! ==="
 echo "Application bundle created at: $DIR/Magpulse.app"
 

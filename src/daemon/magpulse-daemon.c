@@ -16,6 +16,7 @@
 #define DEFAULT_CONF_PATH "/tmp/magpulse.conf"
 #define DEFAULT_FLAG_PATH "/tmp/magpulse.active"
 #define ALT_FLAG_PATH     "/tmp/cursor-led.active"
+#define AGY_FLAG_PATH     "/tmp/agy-led.active"
 #define ACLC_KEY          (('A'<<24)|('C'<<16)|('L'<<8)|'C')
 
 // ACLC values: 0=system control, 1=off, 3=green, 4=orange/amber, 6=slow blink, 7=fast blink
@@ -32,6 +33,7 @@ typedef struct {
 
 typedef struct {
     int active;            // 1 = active, 0 = inactive
+    int mode;              // 0 = pulse (PWM), 1 = solid
     int color;             // 4 = amber, 3 = green
     double period;         // breathing period in seconds (e.g. 2.4)
     int pwm_us;            // PWM slice period in microseconds (e.g. 12000)
@@ -114,6 +116,12 @@ static void load_config(const char *conf_path, MagpulseConfig *cfg) {
             sscanf(line, "%63s %191[^\r\n]", key, val) == 2) {
             if (strcasecmp(key, "active") == 0) {
                 cfg->active = atoi(val);
+            } else if (strcasecmp(key, "mode") == 0) {
+                if (strcasecmp(val, "solid") == 0 || atoi(val) == 1) {
+                    cfg->mode = 1;
+                } else {
+                    cfg->mode = 0;
+                }
             } else if (strcasecmp(key, "color") == 0) {
                 if (strcasecmp(val, "green") == 0 || atoi(val) == 3) {
                     cfg->color = COLOR_GREEN;
@@ -144,6 +152,7 @@ static bool check_active(const MagpulseConfig *cfg) {
     if (cfg->flagfile[0] != '\0' && access(cfg->flagfile, F_OK) == 0) return true;
     if (access(DEFAULT_FLAG_PATH, F_OK) == 0) return true;
     if (access(ALT_FLAG_PATH, F_OK) == 0) return true;
+    if (access(AGY_FLAG_PATH, F_OK) == 0) return true;
     return false;
 }
 
@@ -170,6 +179,7 @@ static void run_pulse_cycle(const MagpulseConfig *cfg) {
 static int run_daemon_loop(const char *conf_path) {
     MagpulseConfig cfg = {
         .active = 0,
+        .mode = 0,
         .color = COLOR_AMBER,
         .period = 2.4,
         .pwm_us = 12000,
@@ -181,6 +191,7 @@ static int run_daemon_loop(const char *conf_path) {
     signal(SIGHUP, handle_signal);
 
     bool was_pulsing = false;
+    int last_solid_color = -1;
     double last_conf_check = 0;
     time_t pulse_start_time = 0;
     const time_t MAX_PULSE_DURATION = 3600; // 1-hour safety timeout
@@ -209,7 +220,16 @@ static int run_daemon_loop(const char *conf_path) {
             if (time(NULL) - pulse_start_time > MAX_PULSE_DURATION) {
                 fprintf(stderr, "[magpulse] Safety timeout exceeded (60 min). Pausing pulse.\n");
                 is_active = false;
+            } else if (cfg.mode == 1) {
+                uint8_t color_val = (cfg.color == COLOR_GREEN) ? COLOR_GREEN : COLOR_AMBER;
+                if (last_solid_color != color_val) {
+                    smc_write(color_val);
+                    last_solid_color = color_val;
+                }
+                usleep(150000);
+                continue;
             } else {
+                last_solid_color = -1;
                 run_pulse_cycle(&cfg);
                 continue;
             }
@@ -219,6 +239,7 @@ static int run_daemon_loop(const char *conf_path) {
             // Transition from active to inactive -> restore system control
             smc_write(0);
             was_pulsing = false;
+            last_solid_color = -1;
         }
 
         // Low-power sleep while idle

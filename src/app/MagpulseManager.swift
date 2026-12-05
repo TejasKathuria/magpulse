@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 import AppKit
 import Darwin
+import IOKit.ps
 
 public class MagpulseManager: ObservableObject {
     public static let shared = MagpulseManager()
@@ -11,6 +12,7 @@ public class MagpulseManager: ObservableObject {
     public let confPath = "/tmp/magpulse.conf"
     public let activeFlagPath = "/tmp/magpulse.active"
     public let cursorFlagPath = "/tmp/cursor-led.active"
+    public let agyFlagPath = "/tmp/agy-led.active"
     public let helperPath = "/usr/local/bin/magpulse-daemon"
     public let sudoersPath = "/etc/sudoers.d/magpulse"
 
@@ -39,6 +41,12 @@ public class MagpulseManager: ObservableObject {
         }
     }
 
+    @Published public var hapticOnPause: Bool {
+        didSet {
+            UserDefaults.standard.set(hapticOnPause, forKey: "hapticOnPause")
+        }
+    }
+
     @Published public var agents: [MonitoredAgent] {
         didSet {
             saveAgents()
@@ -49,8 +57,24 @@ public class MagpulseManager: ObservableObject {
     @Published public var isPulsing: Bool = false
     @Published public var activeAgentId: String? = nil
     @Published public var isTesting: Bool = false
+    @Published public var isShowingCompletionGreen: Bool = false
+    @Published public var batteryIsCharging: Bool = false
     @Published public var cursorHooksInstalled: Bool = false
+    @Published public var antigravityHooksInstalled: Bool = false
     @Published public var statusMessage: String = "Ready"
+
+    public var effectivePulseColor: PulseColor {
+        switch selectedColor {
+        case .amber:
+            return .amber
+        case .green:
+            return .green
+        case .syncWithBattery:
+            return batteryIsCharging ? .amber : .green
+        case .progress:
+            return isShowingCompletionGreen ? .green : .amber
+        }
+    }
 
     // UI Dialog & Alert State
     @Published public var showingCustomAgentSheet: Bool = false
@@ -65,15 +89,27 @@ public class MagpulseManager: ObservableObject {
     private let monitorQueue = DispatchQueue(label: "com.magpulse.monitor", qos: .utility)
     private var monitorSource: DispatchSourceTimer?
     private var testTimer: Timer?
+    private var completionTimer: Timer?
 
     public init() {
         self.isMasterEnabled = UserDefaults.standard.object(forKey: "isMasterEnabled") as? Bool ?? true
         self.pulseSpeed = UserDefaults.standard.object(forKey: "pulseSpeed") as? Double ?? 2.4
         let colorString = UserDefaults.standard.string(forKey: "selectedColor") ?? PulseColor.amber.rawValue
         self.selectedColor = PulseColor(rawValue: colorString) ?? .amber
+        self.hapticOnPause = UserDefaults.standard.object(forKey: "hapticOnPause") as? Bool ?? true
 
         if let data = UserDefaults.standard.data(forKey: "monitoredAgents"),
-           let decoded = try? JSONDecoder().decode([MonitoredAgent].self, from: data) {
+           var decoded = try? JSONDecoder().decode([MonitoredAgent].self, from: data) {
+            if let cursorIdx = decoded.firstIndex(where: { $0.id == "cursor" }) {
+                decoded[cursorIdx].processNames = []
+                decoded[cursorIdx].detail = "Cursor IDE AI Agent (via Hooks)"
+            }
+            if let agyIdx = decoded.firstIndex(where: { $0.id == "antigravity" }) {
+                decoded[agyIdx].processNames = []
+                decoded[agyIdx].hookPath = "~/.gemini/config/hooks.json"
+                decoded[agyIdx].isHookConfigurable = true
+                decoded[agyIdx].detail = "Google Antigravity Coding Agent (via Hooks)"
+            }
             self.agents = decoded
         } else {
             self.agents = MonitoredAgent.defaults
@@ -111,14 +147,21 @@ public class MagpulseManager: ObservableObject {
         let aclcExists = FileManager.default.fileExists(atPath: "/usr/local/bin/aclc")
         let sudoersExists = FileManager.default.fileExists(atPath: sudoersPath) ||
                             FileManager.default.fileExists(atPath: "/etc/sudoers.d/aclc")
-        let helperOk = (daemonExists || aclcExists) && sudoersExists
+        var helperUpToDate = true
+        if daemonExists,
+           let bundledPath = Bundle.main.path(forResource: "magpulse-daemon", ofType: nil),
+           let installedData = try? Data(contentsOf: URL(fileURLWithPath: helperPath)),
+           let bundledData = try? Data(contentsOf: URL(fileURLWithPath: bundledPath)) {
+            helperUpToDate = (installedData == bundledData)
+        }
+        let helperOk = (daemonExists || aclcExists) && sudoersExists && helperUpToDate
 
         let home = NSHomeDirectory()
         let hooksPath = "\(home)/.cursor/hooks.json"
         let startScript = "\(home)/.cursor/hooks/led-start.sh"
         let stopScript = "\(home)/.cursor/hooks/led-stop.sh"
-        let hasScripts = FileManager.default.fileExists(atPath: startScript) &&
-                         FileManager.default.fileExists(atPath: stopScript)
+        let hasScripts = FileManager.default.isExecutableFile(atPath: startScript) &&
+                         FileManager.default.isExecutableFile(atPath: stopScript)
 
         var hasConfig = false
         if let data = try? Data(contentsOf: URL(fileURLWithPath: hooksPath)),
@@ -127,13 +170,25 @@ public class MagpulseManager: ObservableObject {
         }
         let hooksOk = hasScripts && hasConfig
 
-        // 2. Check flags and running processes
+        let agyHooksPath = "\(home)/.gemini/config/hooks.json"
+        let agyStartScript = "\(home)/.gemini/config/hooks/agy-led-start.sh"
+        let agyStopScript = "\(home)/.gemini/config/hooks/agy-led-stop.sh"
+        let hasAgyScripts = FileManager.default.isExecutableFile(atPath: agyStartScript) &&
+                            FileManager.default.isExecutableFile(atPath: agyStopScript)
+        var hasAgyConfig = false
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: agyHooksPath)),
+           let str = String(data: data, encoding: .utf8) {
+            hasAgyConfig = str.contains("agy-led-start.sh")
+        }
+        let agyHooksOk = hasAgyScripts && hasAgyConfig
+
+        // 2. Check hook flags and running agent processes
         let cursorFlag = FileManager.default.fileExists(atPath: cursorFlagPath)
-        let magpulseFlag = FileManager.default.fileExists(atPath: activeFlagPath)
+        let agyFlag = FileManager.default.fileExists(atPath: agyFlagPath)
 
         // Query running processes using fast Darwin kernel proc_listpids
-        let runningProcessNames = getRunningProcessNames()
-        let isDaemonRunning = runningProcessNames.contains("magpulse-daemon")
+        let runningProcesses = getRunningProcesses()
+        let isDaemonRunning = runningProcesses.contains { $0.name == "magpulse-daemon" }
 
         // Identify detected agent
         var detected: String? = nil
@@ -142,18 +197,24 @@ public class MagpulseManager: ObservableObject {
         let testing = self.isTesting
 
         if enabled && !testing {
-            if cursorFlag || magpulseFlag {
-                if let cursorAgent = currentAgents.first(where: { $0.id == "cursor" && $0.isEnabled }) {
-                    detected = cursorAgent.name
-                } else {
-                    detected = "Hook Signal"
-                }
+            if cursorFlag, let cursorAgent = currentAgents.first(where: { $0.id == "cursor" && $0.isEnabled }) {
+                detected = cursorAgent.name
+            } else if agyFlag, let agyAgent = currentAgents.first(where: { $0.id == "antigravity" && $0.isEnabled }) {
+                detected = agyAgent.name
             }
 
             if detected == nil {
-                for agent in currentAgents where agent.isEnabled {
+                for agent in currentAgents where agent.isEnabled && !agent.processNames.isEmpty {
                     let matches = agent.processNames.contains { pName in
-                        runningProcessNames.contains(pName.lowercased())
+                        let lower = pName.lowercased()
+                        return runningProcesses.contains { proc in
+                            guard proc.name == lower else { return false }
+                            // Exclude macOS GUI .app bundles (e.g. Claude.app) when matching CLI tools like claude
+                            if agent.id == "claude" && proc.path.contains(".app/") {
+                                return false
+                            }
+                            return true
+                        }
                     }
                     if matches {
                         detected = agent.name
@@ -163,21 +224,36 @@ public class MagpulseManager: ObservableObject {
             }
         }
 
+        // Query battery state
+        let chargingNow = queryBatteryIsCharging()
+
         // 3. Dispatch UI state updates to Main Thread
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
 
+            if self.batteryIsCharging != chargingNow {
+                self.batteryIsCharging = chargingNow
+                if self.selectedColor == .syncWithBattery {
+                    self.syncConfigAsync()
+                }
+            }
             if self.isHelperInstalled != helperOk {
                 self.isHelperInstalled = helperOk
             }
             if self.cursorHooksInstalled != hooksOk {
                 self.cursorHooksInstalled = hooksOk
             }
+            if self.antigravityHooksInstalled != agyHooksOk {
+                self.antigravityHooksInstalled = agyHooksOk
+            }
 
             if self.isTesting { return }
 
             if let agentName = detected {
                 self.activeAgentId = agentName
+                if self.isShowingCompletionGreen {
+                    self.cancelCompletionGreen()
+                }
                 if !self.isPulsing {
                     self.isPulsing = true
                     self.statusMessage = "Pulsing for \(agentName)"
@@ -187,8 +263,15 @@ public class MagpulseManager: ObservableObject {
                 self.activeAgentId = nil
                 if self.isPulsing {
                     self.isPulsing = false
-                    self.statusMessage = self.isMasterEnabled ? "Idle - Monitoring agents" : "Disabled"
-                    self.removeActiveFlagAsync()
+                    if self.isMasterEnabled {
+                        self.triggerDoubleHapticFeedback()
+                    }
+                    if self.isMasterEnabled && self.selectedColor == .progress {
+                        self.startCompletionGreenPhase()
+                    } else {
+                        self.statusMessage = self.isMasterEnabled ? "Idle - Monitoring agents" : "Disabled"
+                        self.removeActiveFlagAsync()
+                    }
                 }
             }
         }
@@ -199,25 +282,44 @@ public class MagpulseManager: ObservableObject {
         }
     }
 
+    private func queryBatteryIsCharging() -> Bool {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
+            return false
+        }
+        for source in sources {
+            if let desc = IOPSGetPowerSourceDescription(snapshot, source)?.takeUnretainedValue() as? [String: Any] {
+                let isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
+                let isCharged = desc[kIOPSIsChargedKey] as? Bool ?? false
+                if isCharging { return true }
+                if isCharged { return false }
+            }
+        }
+        return false
+    }
+
     // Fast, in-memory Darwin kernel process scanner (takes < 2ms, zero subprocesses)
-    private func getRunningProcessNames() -> Set<String> {
+    private func getRunningProcesses() -> [(name: String, path: String)] {
         var pids = [pid_t](repeating: 0, count: 2048)
         let bytesReturned = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(MemoryLayout<pid_t>.stride * pids.count))
         let count = Int(bytesReturned) / MemoryLayout<pid_t>.stride
-        var names = Set<String>()
-        names.reserveCapacity(count)
+        var results: [(name: String, path: String)] = []
+        results.reserveCapacity(count)
 
         var nameBuffer = [CChar](repeating: 0, count: 1024)
+        var pathBuffer = [CChar](repeating: 0, count: 4096)
         for i in 0..<count {
             let pid = pids[i]
             guard pid > 0 else { continue }
             let len = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
             if len > 0 {
-                let name = String(cString: nameBuffer)
-                names.insert(name.lowercased())
+                let name = String(cString: nameBuffer).lowercased()
+                let pathLen = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
+                let path = pathLen > 0 ? String(cString: pathBuffer) : ""
+                results.append((name: name, path: path))
             }
         }
-        return names
+        return results
     }
 
     // MARK: - Pulsing Control
@@ -229,6 +331,7 @@ public class MagpulseManager: ObservableObject {
     }
 
     public func stopPulsing() {
+        cancelCompletionGreen()
         isPulsing = false
         statusMessage = isMasterEnabled ? "Idle - Monitoring agents" : "Disabled"
         removeActiveFlagAsync()
@@ -236,14 +339,117 @@ public class MagpulseManager: ObservableObject {
 
     public func triggerTestPulse(duration: Double = 5.0) {
         guard !isTesting else { return }
+        cancelCompletionGreen()
         isTesting = true
         statusMessage = "Testing MagSafe LED (\(Int(duration))s)..."
         createActiveFlagAsync()
 
         testTimer?.invalidate()
         testTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
-            self?.isTesting = false
-            self?.stopPulsing()
+            guard let self = self else { return }
+            self.isTesting = false
+            if self.isMasterEnabled && self.selectedColor == .progress {
+                self.startCompletionGreenPhase()
+            } else {
+                self.stopPulsing()
+            }
+        }
+    }
+
+    public func triggerDoubleHapticFeedback() {
+        guard hapticOnPause else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            if !Self.performTrackpadDoubleActuation() {
+                DispatchQueue.main.async {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func performTrackpadDoubleActuation() -> Bool {
+        let fwPath = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
+        guard let handle = dlopen(fwPath, RTLD_LAZY) else { return false }
+
+        typealias MTDeviceCreateListFn = @convention(c) () -> Unmanaged<CFArray>?
+        typealias MTDeviceGetDeviceIDFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt64>) -> Int32
+        typealias MTActuatorCreateFromDeviceIDFn = @convention(c) (UInt64) -> UnsafeMutableRawPointer?
+        typealias MTActuatorOpenFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
+        typealias MTActuatorActuateFn = @convention(c) (UnsafeMutableRawPointer, Int32, UInt32, Float, Float) -> Int32
+        typealias MTActuatorCloseFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
+
+        guard let s1 = dlsym(handle, "MTDeviceCreateList"),
+              let s2 = dlsym(handle, "MTDeviceGetDeviceID"),
+              let s3 = dlsym(handle, "MTActuatorCreateFromDeviceID"),
+              let s4 = dlsym(handle, "MTActuatorOpen"),
+              let s5 = dlsym(handle, "MTActuatorActuate"),
+              let s6 = dlsym(handle, "MTActuatorClose") else {
+            return false
+        }
+
+        let createList = unsafeBitCast(s1, to: MTDeviceCreateListFn.self)
+        let getDevID = unsafeBitCast(s2, to: MTDeviceGetDeviceIDFn.self)
+        let createActuator = unsafeBitCast(s3, to: MTActuatorCreateFromDeviceIDFn.self)
+        let openActuator = unsafeBitCast(s4, to: MTActuatorOpenFn.self)
+        let actuate = unsafeBitCast(s5, to: MTActuatorActuateFn.self)
+        let closeActuator = unsafeBitCast(s6, to: MTActuatorCloseFn.self)
+
+        guard let listRef = createList()?.takeRetainedValue() else { return false }
+        let count = CFArrayGetCount(listRef)
+        var fired = false
+
+        for i in 0..<count {
+            guard let raw = CFArrayGetValueAtIndex(listRef, i) else { continue }
+            let dev = UnsafeMutableRawPointer(mutating: raw)
+            var devID: UInt64 = 0
+            _ = getDevID(dev, &devID)
+            guard let actuator = createActuator(devID) else { continue }
+            if openActuator(actuator) == 0 {
+                // Pattern: "TUCK TUCK TUCK ..... TUCK TUCK TUCK" (2 bursts of 3)
+                for burst in 0..<2 {
+                    for tick in 0..<3 {
+                        // Dual-impulse 4ms apart reinforces trackpad glass resonance for a louder "TUCK"
+                        _ = actuate(actuator, 6, 0, 0, 0)
+                        usleep(4_000)
+                        _ = actuate(actuator, 6, 0, 0, 0)
+                        if tick < 2 {
+                            usleep(90_000)
+                        }
+                    }
+                    if burst == 0 {
+                        usleep(420_000)
+                    }
+                }
+                _ = closeActuator(actuator)
+                fired = true
+            }
+            Unmanaged<AnyObject>.fromOpaque(actuator).release()
+            if fired { break }
+        }
+        return fired
+    }
+
+    private func startCompletionGreenPhase() {
+        completionTimer?.invalidate()
+        isShowingCompletionGreen = true
+        statusMessage = "Task complete — Green (6s)"
+        createActiveFlagAsync()
+        completionTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            self.isShowingCompletionGreen = false
+            self.statusMessage = self.isMasterEnabled ? "Idle - Monitoring agents" : "Disabled"
+            self.removeActiveFlagAsync()
+        }
+    }
+
+    private func cancelCompletionGreen() {
+        completionTimer?.invalidate()
+        completionTimer = nil
+        if isShowingCompletionGreen {
+            isShowingCompletionGreen = false
         }
     }
 
@@ -258,9 +464,11 @@ public class MagpulseManager: ObservableObject {
     private func removeActiveFlagAsync() {
         let flag1 = activeFlagPath
         let flag2 = cursorFlagPath
+        let flag3 = agyFlagPath
         monitorQueue.async { [weak self] in
             try? FileManager.default.removeItem(atPath: flag1)
             try? FileManager.default.removeItem(atPath: flag2)
+            try? FileManager.default.removeItem(atPath: flag3)
             self?.syncConfigFile()
             self?.resetSMCAsync()
         }
@@ -275,10 +483,13 @@ public class MagpulseManager: ObservableObject {
     }
 
     private func syncConfigFile() {
-        let activeVal = (isMasterEnabled && (isPulsing || isTesting)) ? 1 : 0
+        let activeVal = (isMasterEnabled && (isPulsing || isTesting || isShowingCompletionGreen)) ? 1 : 0
+        let modeVal = isShowingCompletionGreen ? "solid" : "pulse"
+        let resolvedColor = effectivePulseColor == .green ? "green" : "amber"
         let confContent = """
         active=\(activeVal)
-        color=\(selectedColor == .green ? "green" : "amber")
+        mode=\(modeVal)
+        color=\(resolvedColor)
         period=\(String(format: "%.2f", pulseSpeed))
         pwm=12000
         flagfile=\(activeFlagPath)
@@ -320,7 +531,7 @@ public class MagpulseManager: ObservableObject {
 
         let user = NSUserName()
         let appleScriptCode = """
-        do shell script "mkdir -p /usr/local/bin && cp -f '\(sourceBin)' /usr/local/bin/magpulse-daemon && chmod 755 /usr/local/bin/magpulse-daemon && ln -sf /usr/local/bin/magpulse-daemon /usr/local/bin/aclc && ln -sf /usr/local/bin/magpulse-daemon /usr/local/bin/aclc-pulse && echo '\(user) ALL=(root) NOPASSWD: /usr/local/bin/magpulse-daemon, /usr/local/bin/aclc, /usr/local/bin/aclc-pulse' > /etc/sudoers.d/magpulse && chmod 440 /etc/sudoers.d/magpulse" with administrator privileges
+        do shell script "pkill -x magpulse-daemon 2>/dev/null || true; mkdir -p /usr/local/bin && cp -f '\(sourceBin)' /usr/local/bin/magpulse-daemon && chmod 755 /usr/local/bin/magpulse-daemon && ln -sf /usr/local/bin/magpulse-daemon /usr/local/bin/aclc && ln -sf /usr/local/bin/magpulse-daemon /usr/local/bin/aclc-pulse && echo '\(user) ALL=(root) NOPASSWD: /usr/local/bin/magpulse-daemon, /usr/local/bin/aclc, /usr/local/bin/aclc-pulse' > /etc/sudoers.d/magpulse && chmod 440 /etc/sudoers.d/magpulse" with administrator privileges
         """
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -375,8 +586,7 @@ public class MagpulseManager: ObservableObject {
             #!/bin/bash
             cat >/dev/null
             touch /tmp/cursor-led.active
-            touch /tmp/magpulse.active
-            pgrep -x magpulse-daemon >/dev/null || (nohup sudo -n /usr/local/bin/magpulse-daemon daemon >/dev/null 2>&1 &)
+            pgrep -x magpulse-daemon >/dev/null || (nohup sudo -n /usr/local/bin/magpulse-daemon daemon </dev/null >/dev/null 2>&1 &)
             echo '{"continue": true}'
             """
 
@@ -384,8 +594,7 @@ public class MagpulseManager: ObservableObject {
             #!/bin/bash
             cat >/dev/null
             rm -f /tmp/cursor-led.active /tmp/magpulse.active
-            sleep 0.3
-            sudo -n /usr/local/bin/aclc 0 2>/dev/null || sudo -n /usr/local/bin/magpulse-daemon set 0 2>/dev/null || true
+            pgrep -x magpulse-daemon >/dev/null || (sleep 0.2; sudo -n /usr/local/bin/aclc 0 2>/dev/null || sudo -n /usr/local/bin/magpulse-daemon set 0 2>/dev/null || true)
             echo '{}'
             """
 
@@ -399,8 +608,8 @@ public class MagpulseManager: ObservableObject {
             {
               "version": 1,
               "hooks": {
-                "beforeSubmitPrompt": [{ "command": "./hooks/led-start.sh" }],
-                "stop": [{ "command": "./hooks/led-stop.sh" }]
+                "beforeSubmitPrompt": [{ "command": "\(hooksDir)/led-start.sh" }],
+                "stop": [{ "command": "\(hooksDir)/led-stop.sh" }]
               }
             }
             """
@@ -419,7 +628,104 @@ public class MagpulseManager: ObservableObject {
         let stopScript = "\(home)/.cursor/hooks/led-stop.sh"
         try? FileManager.default.removeItem(atPath: startScript)
         try? FileManager.default.removeItem(atPath: stopScript)
+        try? FileManager.default.removeItem(atPath: cursorFlagPath)
         DispatchQueue.main.async { self.cursorHooksInstalled = false }
+        return true
+    }
+
+    // MARK: - Antigravity Hooks Management
+
+    public func installAntigravityHooks() -> Bool {
+        let home = NSHomeDirectory()
+        let configDir = "\(home)/.gemini/config"
+        let hooksDir = "\(configDir)/hooks"
+        let hooksJsonPath = "\(configDir)/hooks.json"
+
+        do {
+            try FileManager.default.createDirectory(atPath: hooksDir, withIntermediateDirectories: true)
+
+            let startScript = """
+            #!/bin/bash
+            cat >/dev/null
+            touch /tmp/agy-led.active
+            pgrep -x magpulse-daemon >/dev/null || (nohup sudo -n /usr/local/bin/magpulse-daemon daemon </dev/null >/dev/null 2>&1 &)
+            """
+
+            let stopScript = """
+            #!/bin/bash
+            cat >/dev/null
+            rm -f /tmp/agy-led.active /tmp/magpulse.active
+            pgrep -x magpulse-daemon >/dev/null || (sleep 0.2; sudo -n /usr/local/bin/aclc 0 2>/dev/null || sudo -n /usr/local/bin/magpulse-daemon set 0 2>/dev/null || true)
+            """
+
+            let startPath = "\(hooksDir)/agy-led-start.sh"
+            let stopPath = "\(hooksDir)/agy-led-stop.sh"
+            try startScript.write(toFile: startPath, atomically: true, encoding: .utf8)
+            try stopScript.write(toFile: stopPath, atomically: true, encoding: .utf8)
+
+            _ = try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: startPath)
+            _ = try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stopPath)
+
+            var rootObj: [String: Any] = [:]
+            if let existingData = try? Data(contentsOf: URL(fileURLWithPath: hooksJsonPath)),
+               let existingJson = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any] {
+                rootObj = existingJson
+            }
+
+            rootObj["magpulse"] = [
+                "PreInvocation": [
+                    ["type": "command", "command": startPath, "timeout": 5]
+                ],
+                "PreToolUse": [
+                    [
+                        "matcher": "ask_question",
+                        "hooks": [
+                            ["type": "command", "command": stopPath, "timeout": 5]
+                        ]
+                    ]
+                ],
+                "PostToolUse": [
+                    [
+                        "matcher": "ask_question",
+                        "hooks": [
+                            ["type": "command", "command": startPath, "timeout": 5]
+                        ]
+                    ]
+                ],
+                "Stop": [
+                    ["type": "command", "command": stopPath, "timeout": 5]
+                ]
+            ]
+
+            let outData = try JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys])
+            try outData.write(to: URL(fileURLWithPath: hooksJsonPath))
+
+            DispatchQueue.main.async { self.antigravityHooksInstalled = true }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public func removeAntigravityHooks() -> Bool {
+        let home = NSHomeDirectory()
+        let configDir = "\(home)/.gemini/config"
+        let hooksDir = "\(configDir)/hooks"
+        let hooksJsonPath = "\(configDir)/hooks.json"
+
+        try? FileManager.default.removeItem(atPath: "\(hooksDir)/agy-led-start.sh")
+        try? FileManager.default.removeItem(atPath: "\(hooksDir)/agy-led-stop.sh")
+        try? FileManager.default.removeItem(atPath: agyFlagPath)
+
+        if let existingData = try? Data(contentsOf: URL(fileURLWithPath: hooksJsonPath)),
+           var rootObj = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any] {
+            rootObj.removeValue(forKey: "magpulse")
+            if let outData = try? JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys]) {
+                try? outData.write(to: URL(fileURLWithPath: hooksJsonPath))
+            }
+        }
+
+        DispatchQueue.main.async { self.antigravityHooksInstalled = false }
         return true
     }
 
@@ -428,6 +734,11 @@ public class MagpulseManager: ObservableObject {
     public func toggleAgent(_ agentId: String) {
         if let idx = agents.firstIndex(where: { $0.id == agentId }) {
             agents[idx].isEnabled.toggle()
+            if agentId == "cursor" && agents[idx].isEnabled && !cursorHooksInstalled {
+                _ = installCursorHooks()
+            } else if agentId == "antigravity" && agents[idx].isEnabled && !antigravityHooksInstalled {
+                _ = installAntigravityHooks()
+            }
         }
     }
 
