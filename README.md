@@ -59,34 +59,6 @@ Or drag `Magpulse.app` into your `/Applications` folder!
 2. Click **"1-Click Setup"** on the banner (prompts once for your Mac password / Touch ID to configure SMC privileges).
 3. Click **"Test MagSafe LED"** — watch your physical MagSafe plug pulse!
 4. For Cursor IDE users: Click **"Setup Hooks"** next to Cursor in the agent list.
----
-
-## Command Line Tools & Scripts
-
-For advanced users or terminal workflows, standalone CLI utilities are provided:
-
-```bash
-# Rebuild the app and C daemons anytime
-./scripts/build-app.sh
-
-# Install the SMC helper via terminal
-./scripts/install-helper.sh
-
-# Test the pulse via terminal (5s test)
-sudo magpulse-daemon test green 2.0
-
-# Manually trigger pulse flag
-touch /tmp/magpulse.active
-
-# Stop pulse flag
-rm -f /tmp/magpulse.active
-
-# Restore LED to system charging control
-sudo aclc 0
-
-# Uninstall the helper and sudoers rule
-./scripts/uninstall-helper.sh
-```
 
 ---
 
