@@ -33,19 +33,8 @@
      - **Relaxed (3.6s)**
    - Speed adjusts in real-time on your MagSafe plug while pulsing.
 
-4. **Amber or Green Color Selection**
-   - **Amber / Orange (SMC 4)**: The classic warm charging glow.
-   - **Green (SMC 3)**: The crisp fully charged glow.
-
-5. **Hardware Test & Status**
-   - Live status indicator displaying current monitoring activity.
-   - **"Test MagSafe LED"** button: Pulses your hardware LED for 5 seconds to verify compatibility immediately.
-
-6. **Simple 1-Click Privileged Helper Setup**
-   - Communicating with AppleSMC (`ACLC` key) requires root privileges.
-   - Magpulse provides a **1-Click Setup** button inside the app that configures passwordless sudo for only the lightweight Magpulse daemon via `/etc/sudoers.d/magpulse`.
-   - Clean uninstaller included.
-
+4. **Color Selection**
+5. **Trackpad Haptics to tell when user's prompt is needed**
 ---
 
 ## Hardware Requirements
@@ -70,8 +59,6 @@ Or drag `Magpulse.app` into your `/Applications` folder!
 2. Click **"1-Click Setup"** on the banner (prompts once for your Mac password / Touch ID to configure SMC privileges).
 3. Click **"Test MagSafe LED"** — watch your physical MagSafe plug pulse!
 4. For Cursor IDE users: Click **"Setup Hooks"** next to Cursor in the agent list.
-5. Select your favorite color (Amber or Green) and breathing speed.
-
 ---
 
 ## Command Line Tools & Scripts
@@ -103,7 +90,7 @@ sudo aclc 0
 
 ---
 
-## How It Works Under the Hood
+## Actual working behind it
 
 Apple Silicon MacBooks control the MagSafe 3 connector LED via the AppleSMC `ACLC` key:
 - `0`: System automatic charging control
@@ -112,6 +99,4 @@ Apple Silicon MacBooks control the MagSafe 3 connector LED via the AppleSMC `ACL
 - `4`: Amber / Orange solid
 - `6`: Slow orange blink
 - `7`: Fast orange blink
-
-The Magpulse background daemon (`magpulse-daemon`) uses high-frequency software Pulse Width Modulation (PWM) with a gamma-corrected cosine curve ($\gamma \approx 2.2$) to produce an organic "breathing" transition between colors and off states, closely emulating Apple's classic breathing sleep indicators.
 
